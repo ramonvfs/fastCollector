@@ -54,3 +54,28 @@ kubectl apply -f collector.yaml               # logs em /tmp/dataset/fastcollect
 ```
 
 Só os testes: `go test ./...` (Go 1.26). Eles leem fixtures e os próprios arquivos do kernel em execução.
+
+## Teste no kind
+
+Confere se os dados estão corretos (não o desempenho: nós e plantas dividem a mesma máquina). Com `kind` e `kubectl`:
+
+```
+cat > kind.yaml <<'K'
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+  extraPortMappings: [{containerPort: 30005, hostPort: 30005, listenAddress: "127.0.0.1"}]
+- role: worker
+  extraMounts: [{hostPath: /tmp/kind/w1, containerPath: /tmp/dataset}]
+- role: worker
+  extraMounts: [{hostPath: /tmp/kind/w2, containerPath: /tmp/dataset}]
+K
+kind create cluster --name fc-test --config kind.yaml
+docker build -t ramonvfs/fastcollector:v2 . && kind load docker-image ramonvfs/fastcollector:v2 --name fc-test
+kubectl apply -f collector.yaml -f <k8s_control_system>/fuzzy-ctrl.yaml
+# rodar as plantas com CONTROLLER_URL=http://127.0.0.1:30005/control e escalar o Deployment no meio
+kind delete cluster --name fc-test
+```
+
+Esperado, por pod: uma linha de CPU e uma de rede por amostra; `Tcp_PassiveOpens` = linhas do log do controlador + uma readiness probe a cada `periodSeconds`; pods criados por scale-up aparecem em `Pod_Events_*` (`added`, `phase`, `ready`) e nas métricas. Resultado de 03/12/2026 (4 plantas, 60 s, 1 → 3 réplicas): contagens iguais, `SampleTime_us` p99 = 101,2 ms para 100 ms.
