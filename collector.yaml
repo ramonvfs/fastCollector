@@ -1,3 +1,6 @@
+# fastcollector: per-pod CPU, network and TCP counters of the controller pods,
+# plus their lifecycle events. One instance per node (DaemonSet).
+# Logs: /tmp/dataset/fastcollector on each node.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -40,40 +43,53 @@ spec:
       labels:
         app: fastcollector
     spec:
-      hostPID: true
+      hostPID: true          # cgroup.procs lists host PIDs only in the host PID namespace
       serviceAccountName: collector-sa
+      terminationGracePeriodSeconds: 30
       containers:
       - name: fastcollector
-        image: ramonvfs/fastcollector:v1
+        image: ramonvfs/fastcollector:v2
+        imagePullPolicy: IfNotPresent
         securityContext:
-          privileged: true
-        imagePullPolicy: Always
+          privileged: true   # read other processes' /proc/<pid>/net
         env:
         - name: APP_LABEL
-          value: "app=fuzzy-ctrl" 
+          value: "app=fuzzy-ctrl"
         - name: NODE_NAME
           valueFrom:
             fieldRef:
               fieldPath: spec.nodeName
+        - name: SAMPLE_MS
+          value: "100"
+        - name: LOG_DIR
+          value: /var/log/fastcollector
+        - name: EXP_NAME
+          value: ""
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 128Mi    # no CPU limit: throttling would delay samples
         volumeMounts:
-        - name: cgroup-volume
+        - name: cgroup
           mountPath: /sys/fs/cgroup
           readOnly: true
-        - name: proc-folder
+        - name: proc
           mountPath: /host/proc
           readOnly: true
-        - name: dataset-storage
-          mountPath: /var/log/ia-data
+        - name: logs
+          mountPath: /var/log/fastcollector
       volumes:
-      - name: cgroup-volume
+      - name: cgroup
         hostPath:
-          path: /sys/fs/cgroup 
+          path: /sys/fs/cgroup
           type: Directory
-      - name: proc-folder
+      - name: proc
         hostPath:
           path: /proc
-      - name: dataset-storage
+          type: Directory
+      - name: logs
         hostPath:
-          path: /tmp/ai-dataset
+          path: /tmp/dataset/fastcollector
           type: DirectoryOrCreate
-      
