@@ -12,13 +12,15 @@ import (
 // FindPodCgroup returns the cgroup v2 directory of a pod, given the root of
 // the cgroup hierarchy (normally /sys/fs/cgroup) and the pod UID.
 //
-// The kubelet names the directory after the QoS class and the UID; both the
-// systemd and the cgroupfs cgroup drivers are covered:
+// The kubelet names the pod directory after its UID, but the parent path
+// depends on the cgroup driver, the QoS class and the kubelet's cgroup root:
 //
-//	systemd:  kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod<uid_with_underscores>.slice
-//	cgroupfs: kubepods/burstable/pod<uid>
+//	systemd:            kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod<uid_with_underscores>.slice
+//	cgroupfs:           kubepods/burstable/pod<uid>
+//	kind (root /kubelet): kubelet.slice/kubelet-kubepods.slice/kubelet-kubepods-burstable.slice/kubelet-kubepods-burstable-pod<uid_>.slice
 //
-// Guaranteed pods sit directly under kubepods(.slice).
+// The common layouts are tried first; otherwise the hierarchy is searched
+// (up to depth 6) for a directory named "...pod<uid>" or "...pod<uid_>.slice".
 func FindPodCgroup(root, podUID string) (string, error) {
 	u := strings.ReplaceAll(podUID, "-", "_")
 	candidates := []string{
@@ -31,11 +33,39 @@ func FindPodCgroup(root, podUID string) (string, error) {
 	}
 	for _, c := range candidates {
 		p := filepath.Join(root, c)
-		if _, err := os.Stat(filepath.Join(p, "cpu.stat")); err == nil {
+		if hasCPUStat(p) {
 			return p, nil
 		}
 	}
+
+	found := ""
+	rootDepth := strings.Count(filepath.Clean(root), string(filepath.Separator))
+	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || found != "" {
+			return fs.SkipDir
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		if strings.Count(path, string(filepath.Separator))-rootDepth > 6 {
+			return fs.SkipDir
+		}
+		n := d.Name()
+		if (strings.HasSuffix(n, "pod"+podUID) || strings.HasSuffix(n, "pod"+u+".slice")) && hasCPUStat(path) {
+			found = path
+			return fs.SkipAll
+		}
+		return nil
+	})
+	if found != "" {
+		return found, nil
+	}
 	return "", fmt.Errorf("cgroup of pod %s not found under %s", podUID, root)
+}
+
+func hasCPUStat(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "cpu.stat"))
+	return err == nil
 }
 
 // FindPodPID returns the PID of one process of the pod, read from the

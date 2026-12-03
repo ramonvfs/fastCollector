@@ -47,3 +47,14 @@ func TestFindPodCgroupCgroupfs(t *testing.T) {
 		t.Fatalf("FindPodCgroup = %q, %v", got, err)
 	}
 }
+
+func TestFindPodCgroupKind(t *testing.T) {
+	root := t.TempDir()
+	pod := filepath.Join(root, "kubelet.slice/kubelet-kubepods.slice/kubelet-kubepods-besteffort.slice/kubelet-kubepods-besteffort-pod5_6.slice")
+	write(t, filepath.Join(pod, "cpu.stat"), "usage_usec 1\n")
+	// a sibling pod whose UID ends the same way must not match
+	write(t, filepath.Join(root, "kubelet.slice/kubelet-kubepods.slice/kubelet-kubepods-pod45_6.slice/cpu.stat"), "usage_usec 1\n")
+	if got, err := FindPodCgroup(root, "5-6"); err != nil || got != pod {
+		t.Fatalf("FindPodCgroup = %q, %v", got, err)
+	}
+}

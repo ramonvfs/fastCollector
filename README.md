@@ -24,7 +24,7 @@ DaemonSet that records, on each Kubernetes node, the CPU, network and TCP counte
 | `/proc/<pid>/net/snmp` (`Tcp`) | `ActiveOpens`, `PassiveOpens`, `RetransSegs`, `CurrEstab` |
 | `/proc/<pid>/net/netstat` (`TcpExt`) | `ListenOverflows`, `ListenDrops` |
 
-- **Pod discovery**: the pod cgroup is found from its UID (systemd and cgroupfs drivers, all QoS classes); the PID is any process of the pod, since all its containers share one network namespace. Both are resolved again if the container restarts.
+- **Pod discovery**: the pod cgroup is found from its UID (systemd and cgroupfs drivers, all QoS classes, and other kubelet cgroup roots such as kind's, by searching the hierarchy); the PID is any process of the pod, since all its containers share one network namespace. Both are resolved again if the container restarts.
 - **Timing**: samples are taken at absolute deadlines (no drift); after an overrun the missed instants are skipped. Each row carries the measured interval, so rates are exact even when a sample is late.
 - **No aggregation**: rows hold deltas per pod; rates and totals are computed in the analysis.
 - **Two files**: CPU and network rows of a pod come from the same reading and share `Timestamp_us`, `Pod` and `SampleTime_us`, so they join exactly.

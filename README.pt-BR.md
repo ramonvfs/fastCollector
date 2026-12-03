@@ -24,7 +24,7 @@ DaemonSet que registra, em cada nó do Kubernetes, os contadores de CPU, rede e 
 | `/proc/<pid>/net/snmp` (`Tcp`) | `ActiveOpens`, `PassiveOpens`, `RetransSegs`, `CurrEstab` |
 | `/proc/<pid>/net/netstat` (`TcpExt`) | `ListenOverflows`, `ListenDrops` |
 
-- **Descoberta dos pods**: o cgroup do pod é encontrado pelo UID (drivers systemd e cgroupfs, todas as classes de QoS); o PID é qualquer processo do pod, já que todos os contêineres compartilham o namespace de rede. Ambos são resolvidos de novo se o contêiner reiniciar.
+- **Descoberta dos pods**: o cgroup do pod é encontrado pelo UID (drivers systemd e cgroupfs, todas as classes de QoS e outras raízes de cgroup do kubelet, como a do kind, por busca na hierarquia); o PID é qualquer processo do pod, já que todos os contêineres compartilham o namespace de rede. Ambos são resolvidos de novo se o contêiner reiniciar.
 - **Tempo**: as amostras seguem prazos absolutos (sem deriva); após um atraso, os instantes perdidos são pulados. Cada linha traz o intervalo medido, então as taxas são exatas mesmo com amostra atrasada.
 - **Sem agregação**: as linhas trazem deltas por pod; taxas e totais são calculados na análise.
 - **Dois arquivos**: as linhas de CPU e de rede de um pod vêm da mesma leitura e têm os mesmos `Timestamp_us`, `Pod` e `SampleTime_us`, então o cruzamento é exato.

@@ -61,7 +61,12 @@ type target struct {
 	cgroup    string // "" until resolved
 	pid       int
 	prev      *counters
+	nextTry   time.Time // earliest next attempt to resolve cgroup and PID
 }
+
+// resolveRetry limits how often an unresolved pod is looked up: the search
+// may walk the cgroup hierarchy, which is too costly to repeat every sample.
+const resolveRetry = time.Second
 
 type Collector struct {
 	cfg     Config
@@ -138,11 +143,15 @@ func (c *Collector) SampleOnce() {
 
 	var bc, bn strings.Builder
 	for _, t := range ts {
+		if t.cgroup == "" && time.Now().Before(t.nextTry) {
+			continue
+		}
 		cur, err := c.read(t)
 		if err != nil {
 			// Pod not started yet, or its process/cgroup is gone (container
-			// restart): resolve again next time and start a new baseline.
+			// restart): resolve again later and start a new baseline.
 			t.cgroup, t.pid, t.prev = "", 0, nil
+			t.nextTry = time.Now().Add(resolveRetry)
 			continue
 		}
 		if t.prev != nil {
