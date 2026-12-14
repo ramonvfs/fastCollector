@@ -7,7 +7,8 @@ DaemonSet que registra, em cada nó do Kubernetes, os contadores de CPU, rede e 
 ## Funcionamento
 
 ```
- informer (list + watch, label + spec.nodeName)   laço de amostragem (a cada SAMPLE_MS)
+ informer (list + watch, label + spec.nodeName)   laço de amostragem (CPU a cada CPU_SAMPLE_MS,
+                                                    rede a cada NET_SAMPLE_MS)
    pod Running ──► adiciona alvo                     para cada alvo:
    pod removido ──► remove alvo                        cpu.stat do cgroup         ─┐
    toda mudança ──► Pod_Events_*.csv                   /proc/<pid>/net/dev        ─┤ contadores
@@ -27,7 +28,7 @@ DaemonSet que registra, em cada nó do Kubernetes, os contadores de CPU, rede e 
 - **Descoberta dos pods**: o cgroup do pod é encontrado pelo UID (drivers systemd e cgroupfs, todas as classes de QoS e outras raízes de cgroup do kubelet, como a do kind, por busca na hierarquia); o PID é qualquer processo do pod, já que todos os contêineres compartilham o namespace de rede. Ambos são resolvidos de novo se o contêiner reiniciar.
 - **Tempo**: as amostras seguem prazos absolutos (sem deriva); após um atraso, os instantes perdidos são pulados. Cada linha traz o intervalo medido, então as taxas são exatas mesmo com amostra atrasada.
 - **Sem agregação**: as linhas trazem deltas por pod; taxas e totais são calculados na análise.
-- **Dois arquivos**: as linhas de CPU e de rede de um pod vêm da mesma leitura e têm os mesmos `Timestamp_us`, `Pod` e `SampleTime_us`, então o cruzamento é exato.
+- **Dois arquivos, dois períodos**: a CPU é lida a cada `CPU_SAMPLE_MS` e a rede a cada `NET_SAMPLE_MS` (um múltiplo dele). As amostras de rede são feitas nos ticks de CPU, na mesma leitura de uma linha de CPU, então cada linha de rede se cruza exatamente com uma linha de CPU por (`Timestamp_us`, `Pod`); com períodos iguais, os arquivos casam linha a linha. `ConfigSampleTime_us` traz o período de cada arquivo.
 - **Log**: as linhas são gravadas por uma goroutine em segundo plano, a cada segundo e no SIGTERM. Cada execução cria arquivos novos.
 
 ## Configuração
@@ -37,7 +38,9 @@ DaemonSet que registra, em cada nó do Kubernetes, os contadores de CPU, rede e 
 | `APP_LABEL` (obrigatória) | Seletor de label dos pods, por exemplo `app=fuzzy-ctrl`. |
 | `NODE_NAME` (obrigatória) | Nome do nó (Downward API). |
 | `NAMESPACE` (todos) | Restringe a um namespace. |
-| `SAMPLE_MS` (`100`) | Período de amostragem. |
+| `SAMPLE_MS` (`100`) | Período padrão de CPU e de rede. |
+| `CPU_SAMPLE_MS` (`SAMPLE_MS`) | Período de amostragem da CPU. |
+| `NET_SAMPLE_MS` (`SAMPLE_MS`) | Período de amostragem de rede/TCP; múltiplo de `CPU_SAMPLE_MS`. |
 | `LOG_DIR` (`/var/log/fastcollector`) | Diretório de saída. |
 | `EXP_NAME` (vazio) | Marcador opcional no nome dos arquivos. |
 | `NET_IFACE` (`eth0`) | Interface de rede do pod. |

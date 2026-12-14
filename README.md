@@ -7,7 +7,8 @@ DaemonSet that records, on each Kubernetes node, the CPU, network and TCP counte
 ## How it works
 
 ```
- informer (list + watch, label + spec.nodeName)   sampling loop (every SAMPLE_MS)
+ informer (list + watch, label + spec.nodeName)   sampling loop (CPU every CPU_SAMPLE_MS,
+                                                    network every NET_SAMPLE_MS)
    pod Running ──► add target                        for each target:
    pod deleted ──► remove target                       cgroup cpu.stat            ─┐
    every change ──► Pod_Events_*.csv                   /proc/<pid>/net/dev        ─┤ cumulative
@@ -27,7 +28,7 @@ DaemonSet that records, on each Kubernetes node, the CPU, network and TCP counte
 - **Pod discovery**: the pod cgroup is found from its UID (systemd and cgroupfs drivers, all QoS classes, and other kubelet cgroup roots such as kind's, by searching the hierarchy); the PID is any process of the pod, since all its containers share one network namespace. Both are resolved again if the container restarts.
 - **Timing**: samples are taken at absolute deadlines (no drift); after an overrun the missed instants are skipped. Each row carries the measured interval, so rates are exact even when a sample is late.
 - **No aggregation**: rows hold deltas per pod; rates and totals are computed in the analysis.
-- **Two files**: CPU and network rows of a pod come from the same reading and share `Timestamp_us`, `Pod` and `SampleTime_us`, so they join exactly.
+- **Two files, two periods**: CPU is read every `CPU_SAMPLE_MS` and the network every `NET_SAMPLE_MS` (a multiple of it). Network samples are taken on CPU ticks, in the same reading as a CPU row, so each network row joins exactly one CPU row on (`Timestamp_us`, `Pod`); with equal periods the files match row by row. `ConfigSampleTime_us` holds the period of each file.
 - **Logging**: lines are written by a background goroutine, flushed every second and on SIGTERM. Each run creates new files.
 
 ## Configuration
@@ -37,7 +38,9 @@ DaemonSet that records, on each Kubernetes node, the CPU, network and TCP counte
 | `APP_LABEL` (required) | Label selector of the monitored pods, e.g. `app=fuzzy-ctrl`. |
 | `NODE_NAME` (required) | Node name (Downward API). |
 | `NAMESPACE` (all) | Restrict to one namespace. |
-| `SAMPLE_MS` (`100`) | Sampling period. |
+| `SAMPLE_MS` (`100`) | Default period of both CPU and network. |
+| `CPU_SAMPLE_MS` (`SAMPLE_MS`) | CPU sampling period. |
+| `NET_SAMPLE_MS` (`SAMPLE_MS`) | Network/TCP sampling period; a multiple of `CPU_SAMPLE_MS`. |
 | `LOG_DIR` (`/var/log/fastcollector`) | Output directory. |
 | `EXP_NAME` (empty) | Optional tag in the file names. |
 | `NET_IFACE` (`eth0`) | Pod network interface. |

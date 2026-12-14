@@ -48,7 +48,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
       - name: fastcollector
-        image: ramonvfs/fastcollector:v2
+        image: ramonvfs/fastcollector:v3
         imagePullPolicy: IfNotPresent
         securityContext:
           privileged: true   # read other processes' /proc/<pid>/net
@@ -59,7 +59,9 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: spec.nodeName
-        - name: SAMPLE_MS
+        - name: CPU_SAMPLE_MS
+          value: "10"
+        - name: NET_SAMPLE_MS
           value: "100"
         - name: LOG_DIR
           value: /var/log/fastcollector
