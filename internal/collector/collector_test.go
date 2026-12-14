@@ -82,21 +82,62 @@ func TestSampleDeltas(t *testing.T) {
 		t.Fatalf("bad net deltas: %v", fn)
 	}
 
-	// Counter reset (e.g. new network namespace): no row, new baseline.
+	// Network counter reset (e.g. new network namespace): no network row,
+	// new network baseline; the CPU row is still written.
 	fakePod(t, pod, proc, 17000, 1, 0, 0)
 	c.SampleOnce()
-	if len(cpu) != 1 || len(net) != 1 {
-		t.Fatalf("reset produced a row")
+	if len(cpu) != 2 || len(net) != 1 || fields(cpu[1])[7] != "1000" {
+		t.Fatalf("after net reset: %v %v", cpu, net)
 	}
 	fakePod(t, pod, proc, 18000, 4, 1, 0)
 	c.SampleOnce()
-	if len(cpu) != 2 || fields(cpu[1])[7] != "1000" || fields(net[1])[8] != "3" {
+	if len(cpu) != 3 || len(net) != 2 || fields(cpu[2])[7] != "1000" || fields(net[1])[8] != "3" {
 		t.Fatalf("after reset: %v %v", cpu, net)
 	}
 
 	c.RemovePod("u-1")
 	c.SampleOnce()
-	if len(cpu) != 2 {
+	if len(cpu) != 3 {
 		t.Fatal("removed pod still sampled")
+	}
+}
+
+// With a longer network period, CPU-only samples write CPU rows only, and the
+// network row spans the whole network interval and joins a CPU row.
+func TestSeparatePeriods(t *testing.T) {
+	root := t.TempDir()
+	cgRoot := filepath.Join(root, "cgroup")
+	procRoot := filepath.Join(root, "proc")
+	pod := filepath.Join(cgRoot, "kubepods.slice/kubepods-podu_1.slice")
+	write(t, filepath.Join(pod, "cri-containerd-x.scope/cgroup.procs"), "77\n")
+	proc := filepath.Join(procRoot, "77")
+
+	var cpu, net []string
+	c := New(Config{Node: "n1", Interval: 10 * time.Millisecond, NetInterval: 100 * time.Millisecond,
+		Iface: "eth0", CgroupRoot: cgRoot, HostProc: procRoot},
+		func(s string) { cpu = append(cpu, s) }, func(s string) { net = append(net, s) })
+	c.AddPod("u-1", "pod-a")
+
+	fakePod(t, pod, proc, 1000, 10, 0, 0)
+	c.sample(true) // baselines
+	for i := 1; i <= 3; i++ {
+		fakePod(t, pod, proc, 1000+i*500, 10+i, 0, 0)
+		c.sample(false)
+	}
+	if len(cpu) != 3 || len(net) != 0 {
+		t.Fatalf("cpu-only samples: %d cpu, %d net", len(cpu), len(net))
+	}
+	fakePod(t, pod, proc, 3000, 20, 0, 0)
+	c.sample(true)
+	if len(cpu) != 4 || len(net) != 1 {
+		t.Fatalf("full sample: %d cpu, %d net", len(cpu), len(net))
+	}
+	fc, fn := fields(cpu[3]), fields(net[0])
+	if fc[7] != "500" || fn[8] != "10" {
+		t.Fatalf("deltas: cpu %v net %v", fc, fn)
+	}
+	// Same reading: same timestamp; each file reports its own period.
+	if fc[1] != fn[1] || fc[5] != "10000" || fn[5] != "100000" {
+		t.Fatalf("identity: cpu %v net %v", fc[:7], fn[:7])
 	}
 }

@@ -34,16 +34,27 @@ func main() {
 	if label == "" || node == "" {
 		log.Fatal("APP_LABEL (e.g. app=fuzzy-ctrl) and NODE_NAME are required")
 	}
-	sampleMs, err := strconv.Atoi(env("SAMPLE_MS", "100"))
-	if err != nil || sampleMs <= 0 {
-		log.Fatalf("invalid SAMPLE_MS %q", os.Getenv("SAMPLE_MS"))
+	// SAMPLE_MS sets both periods; CPU_SAMPLE_MS and NET_SAMPLE_MS override it.
+	ms := func(name, def string) int {
+		v, err := strconv.Atoi(env(name, def))
+		if err != nil || v <= 0 {
+			log.Fatalf("invalid %s %q", name, os.Getenv(name))
+		}
+		return v
+	}
+	sampleMs := ms("SAMPLE_MS", "100")
+	cpuMs := ms("CPU_SAMPLE_MS", strconv.Itoa(sampleMs))
+	netMs := ms("NET_SAMPLE_MS", strconv.Itoa(sampleMs))
+	if netMs%cpuMs != 0 {
+		log.Fatalf("NET_SAMPLE_MS (%d) must be a multiple of CPU_SAMPLE_MS (%d)", netMs, cpuMs)
 	}
 	cfg := collector.Config{
-		Node:       node,
-		Interval:   time.Duration(sampleMs) * time.Millisecond,
-		Iface:      env("NET_IFACE", "eth0"),
-		CgroupRoot: env("CGROUP_ROOT", "/sys/fs/cgroup"),
-		HostProc:   env("HOST_PROC", "/host/proc"),
+		Node:        node,
+		Interval:    time.Duration(cpuMs) * time.Millisecond,
+		NetInterval: time.Duration(netMs) * time.Millisecond,
+		Iface:       env("NET_IFACE", "eth0"),
+		CgroupRoot:  env("CGROUP_ROOT", "/sys/fs/cgroup"),
+		HostProc:    env("HOST_PROC", "/host/proc"),
 	}
 	namespace := os.Getenv("NAMESPACE")
 	logDir := env("LOG_DIR", "/var/log/fastcollector")
@@ -77,8 +88,8 @@ func main() {
 		log.Fatalf("events log: %v", err)
 	}
 
-	fmt.Printf("fastcollector\n  node=%s label=%s namespace=%q\n  sample=%dms iface=%s cgroup=%s proc=%s\n  cpu=%s\n  net=%s\n  events=%s\n",
-		node, label, namespace, sampleMs, cfg.Iface, cfg.CgroupRoot, cfg.HostProc, cpuPath, netPath, eventsPath)
+	fmt.Printf("fastcollector\n  node=%s label=%s namespace=%q\n  sample cpu=%dms net=%dms iface=%s cgroup=%s proc=%s\n  cpu=%s\n  net=%s\n  events=%s\n",
+		node, label, namespace, cpuMs, netMs, cfg.Iface, cfg.CgroupRoot, cfg.HostProc, cpuPath, netPath, eventsPath)
 
 	// SIGTERM (pod deletion) or SIGINT: stop sampling, then flush the logs.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
